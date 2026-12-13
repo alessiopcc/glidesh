@@ -345,7 +345,6 @@ async fn output_over_the_limit_keeps_its_start_and_its_end() {
     assert!(!small.stdout_cut);
 }
 
-/// `creates=` is satisfied once its path exists, `removes=` once its path is gone.
 #[tokio::test]
 async fn creates_and_removes_guard_on_a_path() {
     skip_unless_integration!();
