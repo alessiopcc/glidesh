@@ -9,6 +9,7 @@
 //! [`super::age`] for the provider that wraps the same DEK to a set of SSH recipients
 //! instead, which is what makes per-person access and revocation possible.
 
+use super::token::nonce_of;
 use crate::error::GlideshError;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chacha20poly1305::aead::Aead;
@@ -68,9 +69,9 @@ impl PassphraseProvider {
 
         let mut nonce = [0u8; NONCE_LEN];
         super::random_bytes(&mut nonce);
-        let cipher = XChaCha20Poly1305::new(Key::from_slice(&kek[..]));
+        let cipher = XChaCha20Poly1305::new(<&Key>::from(&*kek));
         let sealed = cipher
-            .encrypt(XNonce::from_slice(&nonce), dek.as_slice())
+            .encrypt(&XNonce::from(nonce), dek.as_slice())
             .map_err(|_| wrap_err("failed to seal data key"))?;
 
         let mut blob = Vec::with_capacity(1 + SALT_LEN + NONCE_LEN + sealed.len());
@@ -109,14 +110,14 @@ impl PassphraseProvider {
         let sealed = &blob[1 + SALT_LEN + NONCE_LEN..];
 
         let kek = derive_kek(&self.passphrase, salt, log_n)?;
-        let cipher = XChaCha20Poly1305::new(Key::from_slice(&kek[..]));
+        let cipher = XChaCha20Poly1305::new(<&Key>::from(&*kek));
         // Wrap the decrypted bytes so the raw DEK is wiped from the heap on drop rather
         // than lingering in a freed `Vec` after it is copied into the fixed array.
-        let dek_bytes = Zeroizing::new(cipher.decrypt(XNonce::from_slice(nonce), sealed).map_err(
-            |_| GlideshError::Secret {
+        let dek_bytes = Zeroizing::new(cipher.decrypt(nonce_of(nonce), sealed).map_err(|_| {
+            GlideshError::Secret {
                 message: "wrong passphrase (could not unlock the secrets data key)".to_string(),
-            },
-        )?);
+            }
+        })?);
         if dek_bytes.len() != DEK_LEN {
             return Err(wrap_err("unexpected data key length"));
         }
@@ -150,7 +151,7 @@ fn derive_kek(
     salt: &[u8],
     log_n: u8,
 ) -> Result<Zeroizing<[u8; DEK_LEN]>, GlideshError> {
-    let params = scrypt::Params::new(log_n, SCRYPT_R, SCRYPT_P, DEK_LEN)
+    let params = scrypt::Params::new(log_n, SCRYPT_R, SCRYPT_P)
         .map_err(|e| wrap_err(&format!("invalid scrypt params: {e}")))?;
     let mut kek = Zeroizing::new([0u8; DEK_LEN]);
     scrypt::scrypt(passphrase.as_bytes(), salt, &params, &mut kek[..])

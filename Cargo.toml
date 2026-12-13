@@ -7,7 +7,24 @@ license = "MIT"
 rust-version = "1.89"
 
 [dependencies]
-russh = { version = "0.65", default-features = false, features = ["flate2", "ring", "rsa"] }
+# Defaults are off only to use `ring` instead of `aws-lc-rs`. Since 0.66 every cipher, kex and
+# key type is its own feature, so russh's other defaults are listed here or they are lost.
+russh = { version = "0.66", default-features = false, features = [
+    "flate2",
+    "ring",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "kex-mlkem-nistp",
+    "key-ecdsa",
+    "key-mldsa",
+    "key-rsa",
+    "key-encryption",
+    "hash-sha1",
+] }
 kdl = "6"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", default-features = false }
@@ -25,18 +42,16 @@ async-trait = "0.1"
 futures = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
-dirs = "6"
-russh-sftp = "3"
+dirs = "7"
+russh-sftp = "4"
 sha2 = "0.11"
-base64 = "0.22"
+base64 = "0.23"
 rpassword = "7"
-chacha20poly1305 = "0.10"
-scrypt = "0.11"
+chacha20poly1305 = "0.11"
+scrypt = "0.12"
 zeroize = "1"
 rand = "0.10"
-# age 0.12.1 on crates.io needs ml-kem 0.2, which cannot build beside russh's ml-kem 0.3;
-# this commit moved age to ml-kem 0.3. Back to crates.io with the next age release.
-age = { git = "https://github.com/str4d/rage", rev = "b5b68c4f4f7ea5c368bc060f6fe0237549c3a13f", features = ["ssh"] }
+age = { version = "0.13", features = ["ssh"] }
 similar = "3.2.0"
 
 [target.'cfg(unix)'.dependencies]

@@ -36,13 +36,18 @@ pub fn contains_secret_token(s: &str) -> bool {
     s.contains(SECRET_PREFIX)
 }
 
+/// A nonce slice as an `XNonce`. Every caller cuts the slice to exactly `NONCE_LEN` bytes.
+pub(super) fn nonce_of(bytes: &[u8]) -> &XNonce {
+    <&XNonce>::try_from(bytes).expect("a nonce is cut to NONCE_LEN bytes")
+}
+
 /// Encrypt `plaintext` under `dek`, producing a `secret:v1:…` token.
 pub fn encrypt_value(dek: &[u8; 32], plaintext: &[u8]) -> Result<String, GlideshError> {
-    let cipher = XChaCha20Poly1305::new(Key::from_slice(dek));
+    let cipher = XChaCha20Poly1305::new(<&Key>::from(dek));
     let mut nonce = [0u8; NONCE_LEN];
     random_bytes(&mut nonce);
     let ciphertext = cipher
-        .encrypt(XNonce::from_slice(&nonce), plaintext)
+        .encrypt(&XNonce::from(nonce), plaintext)
         .map_err(|_| GlideshError::Secret {
             message: "failed to encrypt secret value".to_string(),
         })?;
@@ -66,16 +71,13 @@ pub fn decrypt_value(dek: &[u8; 32], token: &str) -> Result<Zeroizing<String>, G
         return Err(malformed("secret token too short"));
     }
     let (nonce, ciphertext) = blob.split_at(NONCE_LEN);
-    let cipher = XChaCha20Poly1305::new(Key::from_slice(dek));
+    let cipher = XChaCha20Poly1305::new(<&Key>::from(dek));
     // Wrap the plaintext bytes so they are wiped on drop, including on the UTF-8 error path.
-    let plaintext = Zeroizing::new(
-        cipher
-            .decrypt(XNonce::from_slice(nonce), ciphertext)
-            .map_err(|_| GlideshError::Secret {
-                message: "failed to decrypt secret value (wrong key or corrupted token)"
-                    .to_string(),
-            })?,
-    );
+    let plaintext = Zeroizing::new(cipher.decrypt(nonce_of(nonce), ciphertext).map_err(|_| {
+        GlideshError::Secret {
+            message: "failed to decrypt secret value (wrong key or corrupted token)".to_string(),
+        }
+    })?);
     let text = std::str::from_utf8(&plaintext)
         .map_err(|_| malformed("secret is not valid UTF-8"))?
         .to_string();
