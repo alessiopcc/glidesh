@@ -3,7 +3,7 @@ use crate::executor::event_sink::EventSink;
 use crate::executor::host_coordinator::{HostCoordinator, TaskKey};
 use crate::executor::result::{ExecutorEvent, NodeResult, Section};
 use glidesh::config::condition::{Condition, Outcome, Scope};
-use glidesh::config::tags::TagFilter;
+use glidesh::config::tags::StepFilter;
 use glidesh::config::template::{TemplateData, interpolate_args};
 use glidesh::config::types::{
     LoopSource, ParamValue, Plan, ResolvedHost, Step, TaskDef, UntilGate,
@@ -209,7 +209,7 @@ pub struct NodeRunner {
     pub key: Auth,
     pub dry_run: bool,
     pub diff: bool,
-    pub tags: Arc<TagFilter>,
+    pub filter: Arc<StepFilter>,
     pub host_key_policy: HostKeyPolicy,
     pub event_tx: EventSink,
     pub inventory_template_data: Arc<TemplateData>,
@@ -599,8 +599,8 @@ impl NodeRunner {
                 collections: &template_data.collections,
                 unknown: &progress.unknown,
             };
-            // Tags first: a step the run did not select never has its condition evaluated.
-            let decision = match self.tags.excludes(&step.tags) {
+            // Selection first: a step the run did not select never has its condition evaluated.
+            let decision = match self.filter.excludes(&steps, step_idx) {
                 Some(reason) => Ok(Gate::Skip {
                     reason,
                     decided: true,

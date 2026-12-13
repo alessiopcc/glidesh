@@ -164,7 +164,8 @@ plan "nginx" {
   any other, and a step whose rescue or always changed something has changed: steps that
   [subscribe](/advanced/subscribe/) to it are triggered.
 - **A skipped step skips all three.** When [`when=`](/advanced/conditionals/) or
-  [tags](/advanced/tags/) leave a step out, its rescue and always blocks do not run either.
+  [tags or `--start-at-step`](/advanced/tags/) leave a step out, its rescue and always
+  blocks do not run either.
   The skipped count includes the step's own and `always` tasks — the ones a run that
   succeeds would have run.
 - The run shows each block as it starts — `RESCUE step 'Deploy'`, `ALWAYS step 'Deploy'` — in

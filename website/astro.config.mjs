@@ -62,7 +62,7 @@ export default defineConfig({
 						{ label: 'Conditionals', slug: 'advanced/conditionals' },
 						{ label: 'Loops & Register', slug: 'advanced/loops-register' },
 						{ label: 'Subscribe', slug: 'advanced/subscribe' },
-						{ label: 'Tags', slug: 'advanced/tags' },
+						{ label: 'Tags & Resuming', slug: 'advanced/tags' },
 						{ label: 'Waiting (until)', slug: 'advanced/until' },
 						{ label: 'Rescue & Always', slug: 'advanced/rescue' },
 						{ label: 'Plan Includes', slug: 'advanced/plan-includes' },

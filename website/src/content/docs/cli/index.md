@@ -102,6 +102,7 @@ glidesh run [OPTIONS]
 | `--max-fail <N\|N%>` | — | Stop starting batches once more hosts than this have failed, overriding the plan's `max-fail` | the plan's `max-fail`, else stop only when a whole batch fails |
 | `--tags <TAGS>` | — | Run only steps with one of these [tags](/advanced/tags/) (comma-separated), plus steps tagged `always` | every step |
 | `--skip-tags <TAGS>` | — | Skip steps with any of these [tags](/advanced/tags/), even `always` ones | — |
+| `--start-at-step <STEP>` | — | [Resume](/advanced/tags/#resuming-a-failed-run) at the step with this exact name; the steps before it are skipped, except `always` ones | first step |
 | `--var <NAME=VALUE>` | — | Answer the plan's [`vars-prompt`](/concepts/variables/#prompted-variables) for `NAME` instead of being asked; repeatable. A name the plan does not prompt for is an error | ask on the terminal |
 | `--concurrency <N>` | — | Max concurrent hosts | `10` |
 | `--dry-run` | — | Report what would change without applying it | `false` |

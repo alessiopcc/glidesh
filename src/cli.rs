@@ -322,6 +322,11 @@ pub struct RunArgs {
     #[arg(long, value_name = "TAGS", conflicts_with = "command")]
     pub skip_tags: Option<String>,
 
+    /// Resume a run at the step with this exact name: the steps before it are skipped, except
+    /// ones tagged `always`. A name no step has is an error
+    #[arg(long, value_name = "STEP", conflicts_with = "command")]
+    pub start_at_step: Option<String>,
+
     /// Roll out in batches, overriding the plan's `serial`: comma-separated host counts or
     /// percentages, used in order with the last repeating (e.g. "1,25%")
     #[arg(long, value_name = "SIZES")]
@@ -526,6 +531,7 @@ mod tests {
             "TAGS",
             "tags=",
             "--skip-tags",
+            "--start-at-step",
             "SUBSCRIBE",
             "until=",
             "until-timeout",

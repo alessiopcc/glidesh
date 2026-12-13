@@ -106,6 +106,7 @@ Examples:
   glidesh run -i inventory.kdl -p plan.kdl -t web --dry-run --diff
   glidesh run -i inventory.kdl -p plan.kdl -t web-1,db:db-1 --serial 1 --max-fail 0
   glidesh run -i inventory.kdl -p plan.kdl --tags config --skip-tags slow
+  glidesh run -i inventory.kdl -p plan.kdl --start-at-step \"Deploy app\"   # resume
   glidesh run -i inventory.kdl                  # each host runs the plan= its inventory names
   glidesh run -i inventory.kdl -p plan.kdl --var release=v1.4   # answer a vars-prompt
   glidesh run --host 10.0.0.5 -u deploy -p plan.kdl
@@ -197,12 +198,17 @@ CONDITIONS (when=)
   Comparisons are string equality; single-quote values with spaces. && binds tighter than
   ||; no parentheses. Example: when=\"${@os.family} == debian && defined ${port}\"
 
-TAGS
+TAGS AND RESUMING
   --tags web,db        run only steps tagged web or db, plus steps tagged `always`
   --skip-tags slow     skip steps tagged slow; wins over --tags and `always`
+  --start-at-step \"Deploy\"
+                       resume a failed run: skip the steps before the step with this exact
+                       name, except `always` ones; --tags/--skip-tags still apply. A plan=
+                       without that step runs only its `always` steps
   A step left out is reported as skipped, does not trigger its subscribers, and leaves its
   register= variables undefined: tag a step that registers what others need `always`.
-  A tag no step carries is an error, so a typo cannot silently run nothing.
+  A tag no step carries, or a step name no plan has, is an error, so a typo cannot silently
+  run nothing.
   include \"x.kdl\" tags=\"db\" tags every step the include brings in, nested includes too.
 
 UNTIL (wait for the host to be ready)

@@ -1975,11 +1975,11 @@ plan "parent" {
             ),
             ("db.kdl", r#"plan "db" { step "Db" { shell "true" } }"#),
         ]);
-        let filter = super::super::tags::TagFilter::from_args(Some("db"), None).unwrap();
+        let filter = super::super::tags::StepFilter::from_args(Some("db"), None, None).unwrap();
         filter.check_known([&plan].into_iter()).unwrap();
         let steps = plan.steps();
-        assert!(filter.excludes(&steps[0].tags).is_some());
-        assert_eq!(filter.excludes(&steps[1].tags), None);
+        assert!(filter.excludes(&steps, 0).is_some());
+        assert_eq!(filter.excludes(&steps, 1), None);
     }
 
     #[test]

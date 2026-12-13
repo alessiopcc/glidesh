@@ -331,10 +331,10 @@ fn every_example_is_listed_and_has_the_files_the_docs_promise() {
     assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
 
-/// Every `--tags` / `--skip-tags` an example's README shows must name tags its plan uses, or
-/// the command it tells readers to copy fails.
+/// Every `--tags` / `--skip-tags` / `--start-at-step` an example's README shows must name tags
+/// or a step its plan has, or the command it tells readers to copy fails.
 #[test]
-fn every_tag_an_example_readme_uses_exists_in_its_plan() {
+fn every_tag_and_step_an_example_readme_uses_exists_in_its_plan() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
     let mut checked = 0;
     for entry in std::fs::read_dir(&root).unwrap() {
@@ -351,15 +351,23 @@ fn every_tag_an_example_readme_uses_exists_in_its_plan() {
                     .map(|w| w[1].to_string())
             };
             let (tags, skip) = (value("--tags"), value("--skip-tags"));
-            if tags.is_none() && skip.is_none() {
+            let start = line
+                .split_once("--start-at-step \"")
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .map(|(name, _)| name.to_string());
+            if tags.is_none() && skip.is_none() && start.is_none() {
                 continue;
             }
             let content = std::fs::read_to_string(dir.join("plan.kdl")).unwrap();
             let mut plan = glidesh::config::parse_plan(&content).unwrap();
             glidesh::config::resolve_includes(&mut plan, &dir).unwrap();
-            glidesh::config::tags::TagFilter::from_args(tags.as_deref(), skip.as_deref())
-                .and_then(|f| f.check_known([&plan].into_iter()))
-                .unwrap_or_else(|e| panic!("{}: `{line}`: {e}", dir.display()));
+            glidesh::config::tags::StepFilter::from_args(
+                tags.as_deref(),
+                skip.as_deref(),
+                start.as_deref(),
+            )
+            .and_then(|f| f.check_known([&plan].into_iter()))
+            .unwrap_or_else(|e| panic!("{}: `{line}`: {e}", dir.display()));
             checked += 1;
         }
     }

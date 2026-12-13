@@ -29,9 +29,12 @@ glidesh run -i examples/web-server/inventory.kdl -p examples/web-server/plan.kdl
 
 # Everything except package installation
 glidesh run -i examples/web-server/inventory.kdl -p examples/web-server/plan.kdl --skip-tags packages
+
+# Resume a run that failed at "Start nginx": the steps before it are skipped
+glidesh run -i examples/web-server/inventory.kdl -p examples/web-server/plan.kdl --start-at-step "Start nginx"
 ```
 
-See [Tags](https://glidesh.netlify.app/advanced/tags/).
+See [Tags & Resuming](https://glidesh.netlify.app/advanced/tags/).
 
 ## Files
 
