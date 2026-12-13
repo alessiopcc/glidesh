@@ -517,6 +517,8 @@ mod tests {
             "timeout",
             "success_codes",
             "changed-when",
+            "creates=",
+            "removes=",
             "--diff",
             "serial",
             "PLAN SYNTAX",

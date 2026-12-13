@@ -344,3 +344,33 @@ async fn output_over_the_limit_keeps_its_start_and_its_end() {
     let small = ssh.exec("echo small").await.unwrap();
     assert!(!small.stdout_cut);
 }
+
+/// `creates=` is satisfied once its path exists, `removes=` once its path is gone.
+#[tokio::test]
+async fn creates_and_removes_guard_on_a_path() {
+    skip_unless_integration!();
+
+    let container = common::TestContainer::start();
+    let ssh = container.ssh_session().await;
+    let os_info = container.detect_os(&ssh).await;
+    let vars = HashMap::new();
+    let ctx = container.module_context(&ssh, &os_info, &vars, false);
+    let guarded = |key: &str, path: &str| ModuleParams {
+        resource_name: "true".to_string(),
+        args: HashMap::from([(key.to_string(), ParamValue::String(path.to_string()))]),
+    };
+    let satisfied = |status: ModuleStatus| matches!(status, ModuleStatus::Satisfied);
+
+    ssh.exec("mkdir -p '/root/guard dir' && touch '/root/guard dir/made'")
+        .await
+        .unwrap();
+    for (key, path, done) in [
+        ("creates", "/root/guard dir/made", true),
+        ("creates", "/root/guard dir/absent", false),
+        ("removes", "/root/guard dir/absent", true),
+        ("removes", "/root/guard dir/made", false),
+    ] {
+        let status = ShellModule.check(&ctx, &guarded(key, path)).await.unwrap();
+        assert_eq!(satisfied(status), done, "{key}={path}");
+    }
+}

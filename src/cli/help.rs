@@ -234,7 +234,8 @@ SUBSCRIBE
                               handler). Without subscribe= it restarts on every run.
     systemd state=started     restarts, so a changed config is loaded
     container running         recreated; run-once runs again despite check=
-    shell                     runs despite check= (check=\"true\" = run only when triggered)
+    shell                     runs despite check=/creates=/removes= (check=\"true\" = run
+                              only when triggered)
     other modules             nothing to redo: reported ok
   A triggered step that did something counts as changed and triggers its own subscribers.
 
@@ -242,7 +243,10 @@ MODULES (each checks the host first and changes only what differs)
   shell \"<command>\"           cmd=<string|list>  check=\"<cmd>\" (exit 0 = already done, skip)
                               retries= delay=<s> timeout=<s> success_codes=\"0,2\"
                               changed-when=#false|#true|\"<cmd>\"  login=#true
-                              Runs every time unless check= says the work is done.
+                              creates=\"<path>\" (skip once it exists)
+                              removes=\"<path>\" (skip once it is gone)
+                              Runs every time unless its guard (one of check=, creates=,
+                              removes=) says the work is done.
                               Assertion: the condition in check=, a failing command
                               (`shell \"nginx -t\" check=\"nginx -t\"`): ok when it holds,
                               else the task fails (the host stops unless the step's

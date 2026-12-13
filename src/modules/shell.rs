@@ -3,6 +3,7 @@ use crate::error::GlideshError;
 use crate::modules::context::{ModuleContext, Trigger};
 use crate::modules::{Module, ModuleParams, ModuleResult, ModuleStatus};
 use crate::ssh::connection::CommandOutput;
+use crate::util::shell_escape;
 use async_trait::async_trait;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -189,6 +190,19 @@ pub(crate) fn parse_changed_when(params: &ModuleParams) -> Result<ChangedWhen, G
     }
 }
 
+/// The command whose exit 0 means the work is already done: `check=`, or the `test -e` that
+/// `creates=` / `removes=` stand for. The parser allows only one of the three.
+pub(crate) fn guard(params: &ModuleParams) -> Option<String> {
+    let arg = |key| params.args.get(key).and_then(|v| v.as_str());
+    if let Some(check) = arg("check") {
+        return Some(check.to_string());
+    }
+    if let Some(path) = arg("creates") {
+        return Some(format!("test -e {}", shell_escape(path)));
+    }
+    arg("removes").map(|path| format!("! test -e {}", shell_escape(path)))
+}
+
 impl ShellModule {
     fn resolve_command(params: &ModuleParams) -> Result<String, GlideshError> {
         resolve_cmd_from_params(params, "shell")
@@ -208,8 +222,10 @@ const PARAMS: &[&str] = &[
     "changed-when",
     "check",
     "cmd",
+    "creates",
     "delay",
     "login",
+    "removes",
     "retries",
     "success_codes",
     "timeout",
@@ -232,10 +248,10 @@ impl Module for ShellModule {
     ) -> Result<ModuleStatus, GlideshError> {
         let command = Self::resolve_command(params)?;
 
-        let gate = params.args.get("check").and_then(|v| v.as_str());
+        let gate = guard(params);
 
-        // `check=` says whether the work is already done; a triggered subscriber is asked to
-        // do it again, so the gate is not consulted.
+        // The guard says whether the work is already done; a triggered subscriber is asked to
+        // do it again, so the guard is not consulted.
         if ctx.trigger == Trigger::Fired {
             return Ok(ModuleStatus::pending(format!(
                 "Run: {} (triggered)",
@@ -246,9 +262,9 @@ impl Module for ShellModule {
         match gate {
             Some(check_cmd) => {
                 let gate_cmd = if Self::login_enabled(params) {
-                    Self::wrap_login(check_cmd)
+                    Self::wrap_login(&check_cmd)
                 } else {
-                    check_cmd.to_string()
+                    check_cmd
                 };
                 let timeout = parse_timeout(params)?;
                 // A timed-out gate is treated as "not satisfied" so `apply` runs.
@@ -513,5 +529,37 @@ mod tests {
         assert_eq!(describe_success_codes(&None), "0");
         let set: HashSet<i32> = [2, 0, 137].into_iter().collect();
         assert_eq!(describe_success_codes(&Some(set)), "0, 2, 137");
+    }
+
+    fn guarded(args: &[(&str, &str)]) -> Option<String> {
+        guard(&ModuleParams {
+            resource_name: "true".to_string(),
+            args: args
+                .iter()
+                .map(|(k, v)| (k.to_string(), ParamValue::String(v.to_string())))
+                .collect(),
+        })
+    }
+
+    #[test]
+    fn creates_is_satisfied_once_the_path_exists() {
+        assert_eq!(
+            guarded(&[("creates", "/opt/app/bin/app")]).as_deref(),
+            Some("test -e '/opt/app/bin/app'")
+        );
+    }
+
+    #[test]
+    fn removes_is_satisfied_once_the_path_is_gone() {
+        assert_eq!(
+            guarded(&[("removes", "/tmp/it's.lock")]).as_deref(),
+            Some(r#"! test -e '/tmp/it'\''s.lock'"#)
+        );
+    }
+
+    #[test]
+    fn check_is_used_as_written_and_no_guard_is_none() {
+        assert_eq!(guarded(&[("check", "true")]).as_deref(), Some("true"));
+        assert_eq!(guarded(&[]), None);
     }
 }
