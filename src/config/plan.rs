@@ -971,6 +971,7 @@ fn parse_task(node: &kdl::KdlNode) -> Result<TaskDef, GlideshError> {
                     ),
                 });
             } else {
+                guard_path_is_text(&module, &resource, &key, entry.value())?;
                 let value = kdl_value_to_param(entry.value());
                 args.insert(key, value);
             }
@@ -1044,7 +1045,10 @@ fn parse_task(node: &kdl::KdlNode) -> Result<TaskDef, GlideshError> {
                 // first would silently drop the rest.
                 let value = match positional.as_slice() {
                     [] => ParamValue::String(String::new()),
-                    [one] => kdl_value_to_param(one.value()),
+                    [one] => {
+                        guard_path_is_text(&module, &resource, &key, one.value())?;
+                        kdl_value_to_param(one.value())
+                    }
                     many => ParamValue::List(
                         many.iter()
                             .map(|e| super::kdl_value_to_string(e.value()))
@@ -1116,6 +1120,22 @@ fn parse_task(node: &kdl::KdlNode) -> Result<TaskDef, GlideshError> {
         run_as,
         when,
     })
+}
+
+/// A shell `creates=` / `removes=` must be written as a string: a float would otherwise reach
+/// it as its text, `1.5`, and be tested as that file name.
+fn guard_path_is_text(
+    module: &str,
+    resource: &str,
+    key: &str,
+    value: &kdl::KdlValue,
+) -> Result<(), GlideshError> {
+    if module == "shell" && matches!(key, "creates" | "removes") && value.as_string().is_none() {
+        return Err(GlideshError::ConfigParse {
+            message: format!("shell '{resource}': {key}= must be a path"),
+        });
+    }
+    Ok(())
 }
 
 fn kdl_value_to_param(value: &kdl::KdlValue) -> ParamValue {
@@ -2761,9 +2781,14 @@ plan "test" {
             step.tasks[0].args.get("creates").and_then(|v| v.as_str()),
             Some("/opt/app/bin/app")
         );
-        for bad in ["1", r#""""#, r#""  ""#] {
-            let err = plan_err(&format!(r#"step "s" {{ shell "true" removes={bad} }}"#));
-            assert!(err.contains("removes= must be a path"), "{bad}: {err}");
+        for bad in ["1", "1.5", "#true", "#null", r#""""#, r#""  ""#] {
+            for task in [
+                format!(r#"shell "true" removes={bad}"#),
+                format!(r#"shell "true" {{ removes {bad}; }}"#),
+            ] {
+                let err = plan_err(&format!(r#"step "s" {{ {task} }}"#));
+                assert!(err.contains("removes= must be a path"), "{task}: {err}");
+            }
         }
     }
 
