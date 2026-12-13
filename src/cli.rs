@@ -375,7 +375,7 @@ pub struct RunArgs {
     #[arg(long)]
     pub run_as_method: Option<String>,
 
-    /// Prompt for the escalation password (otherwise read from GLIDESH_RUNAS_PASS)
+    /// Prompt for the escalation password, sent only if sudo asks for it (otherwise read from GLIDESH_RUNAS_PASS)
     #[arg(long)]
     pub ask_pass: bool,
 

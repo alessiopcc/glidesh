@@ -120,7 +120,10 @@ glidesh run -i inventory.kdl -p plan.kdl --run-as root --run-as-method sudo
 
 `sudo` is the robust path and works two ways:
 
-- **Passwordless** (`NOPASSWD` sudoers entry): nothing else required.
+- **Passwordless**: nothing else required, whenever `sudo` does not ask for a password:
+  a `NOPASSWD` sudoers entry, or PAM letting the user through without asking (an
+  account with an empty password under `nullok`, `pam_ssh_agent_auth`). If `sudo` does
+  ask, the task fails at once as a denied escalation.
 - **With a password**: supply it without echoing to the terminal. Glidesh feeds it to
   `sudo -S` on stdin.
 

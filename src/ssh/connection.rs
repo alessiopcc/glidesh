@@ -192,8 +192,9 @@ pub struct ExecOptions {
 /// which a sudoers `log_input` I/O log records; input sent while sudo still authenticates
 /// would be read as more password attempts.
 pub struct Handshake {
-    /// sudo's `-p` prompt, and the password line that answers the first prompt.
-    pub prompt: Option<(String, Vec<u8>)>,
+    /// sudo's `-p` prompt, and the password line that answers the first prompt; without
+    /// one, the first prompt closes stdin.
+    pub prompt: Option<(String, Option<Vec<u8>>)>,
     /// The line the command prints on stderr first: sudo is done with the password, and
     /// what follows is the command's own output, never a prompt.
     pub started: String,
@@ -317,7 +318,9 @@ impl Handshaking {
     fn prompted(&mut self) -> Vec<Reply> {
         self.prompts += 1;
         match &self.handshake.prompt {
-            Some((_, password)) if self.prompts == 1 => vec![Reply::Bytes(password.clone())],
+            Some((_, Some(password))) if self.prompts == 1 => {
+                vec![Reply::Bytes(password.clone())]
+            }
             _ => {
                 self.done = true;
                 vec![Reply::Close]
@@ -901,13 +904,12 @@ impl Session {
         input: Option<(String, Vec<u8>)>,
     ) -> Result<CommandOutput, GlideshError> {
         escalation::precheck(r)?;
-        let asks_password = r.method == RunAsMethod::Sudo && r.password.is_some();
         let started = marker("started");
         // `started` says sudo is done: stdin can close without a password, or carry the
         // input once `ready` follows.
         let (ready, input) = match input {
             Some((ready, input)) => (Some(ready), input),
-            None if asks_password => (Some(started.clone()), Vec::new()),
+            None if r.method == RunAsMethod::Sudo => (Some(started.clone()), Vec::new()),
             None => (None, Vec::new()),
         };
         let command = match ready {
@@ -2862,7 +2864,7 @@ mod tests {
 
     fn handshake(prompt: bool, input: &[u8]) -> Handshaking {
         Handshaking::new(Handshake {
-            prompt: prompt.then(|| ("PROMPT".to_string(), b"pw\n".to_vec())),
+            prompt: prompt.then(|| ("PROMPT".to_string(), Some(b"pw\n".to_vec()))),
             started: "STARTED".to_string(),
             ready: "READY".to_string(),
             input: input.to_vec(),
@@ -2891,12 +2893,50 @@ mod tests {
     #[test]
     fn no_password_is_sent_when_sudo_does_not_prompt() {
         let mut h = Handshaking::new(Handshake {
-            prompt: Some(("PROMPT".to_string(), b"pw\n".to_vec())),
+            prompt: Some(("PROMPT".to_string(), Some(b"pw\n".to_vec()))),
             started: "STARTED".to_string(),
             ready: "STARTED".to_string(),
             input: Vec::new(),
         });
         assert_eq!(h.stderr(b"STARTED\n"), (vec![Reply::Close], vec![]));
+    }
+
+    fn without_password() -> Handshaking {
+        Handshaking::new(Handshake {
+            prompt: Some(("PROMPT".to_string(), None)),
+            started: "STARTED".to_string(),
+            ready: "STARTED".to_string(),
+            input: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn without_a_password_a_prompt_closes_stdin_and_sends_nothing() {
+        let mut h = without_password();
+        assert_eq!(h.stderr(b"PROMPT"), (vec![Reply::Close], vec![]));
+        let (sent, kept) = h.stderr(b"\nsudo: no password was provided\n");
+        assert!(sent.is_empty());
+        assert_eq!(kept, b"\nsudo: no password was provided\n".to_vec());
+    }
+
+    #[test]
+    fn without_a_password_a_prompt_of_pams_own_closes_stdin() {
+        let mut h = without_password();
+        h.stderr(b"Password for ops@EXAMPLE.COM: ");
+        assert_eq!(
+            h.quiet(),
+            (
+                vec![Reply::Close],
+                b"Password for ops@EXAMPLE.COM: ".to_vec()
+            )
+        );
+    }
+
+    #[test]
+    fn without_a_password_and_no_prompt_the_command_runs() {
+        let mut h = without_password();
+        assert_eq!(h.stderr(b"STARTED\n"), (vec![Reply::Close], vec![]));
+        assert_eq!(h.stderr(b"warn\n"), (vec![], b"warn\n".to_vec()));
     }
 
     #[test]

@@ -6,8 +6,8 @@ use glidesh::modules::shell::ShellModule;
 use glidesh::modules::{Module, ModuleParams, ModuleStatus};
 use std::collections::HashMap;
 
-/// Escalate to root via passwordless sudo (the test container's `deploy` user has a
-/// NOPASSWD sudoers entry).
+/// Escalate to root via sudo, without a password (the test container's `deploy` user has
+/// a NOPASSWD sudoers entry).
 fn run_as_root() -> ResolvedRunAs {
     ResolvedRunAs {
         user: "root".to_string(),
@@ -1361,5 +1361,41 @@ async fn test_run_as_prune_and_modes_on_a_root_owned_tree() {
     assert!(
         matches!(status, ModuleStatus::Satisfied),
         "a second run should be ok, got {status:?}"
+    );
+}
+
+/// sudo authenticates a user with an empty password through PAM (`nullok`) without a
+/// prompt, so no password is needed even though the sudoers rule has no `NOPASSWD` (#70).
+#[tokio::test]
+async fn test_run_as_sudo_needs_no_password_when_pam_asks_for_none() {
+    skip_unless_integration!();
+
+    let container = common::TestContainer::start();
+    let ssh = container.ssh_session_as("keyonly").await;
+    let out = ssh.exec_as("id -un", Some(&run_as_root())).await.unwrap();
+    assert_eq!(out.exit_code, 0, "stderr: {}", out.stderr);
+    assert_eq!(out.stdout.trim(), "root");
+    assert_eq!(out.stderr, "", "the markers are removed");
+}
+
+/// Without a password, a sudo that prompts for one fails at once as a denied escalation.
+#[tokio::test]
+async fn test_run_as_sudo_that_prompts_without_a_password_fails_at_once() {
+    skip_unless_integration!();
+
+    let container = common::TestContainer::start();
+    let ops = container.ssh_session_as("ops").await;
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        ops.exec_as("id -un", Some(&run_as_root())),
+    )
+    .await
+    .expect("sudo must not wait for a password nobody sends");
+    let Err(err) = result else {
+        panic!("sudo ran without its password");
+    };
+    assert!(
+        matches!(err, glidesh::error::GlideshError::RunAs { .. }),
+        "a denied escalation, got {err}"
     );
 }
