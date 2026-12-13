@@ -271,7 +271,8 @@ pub(super) async fn exec(
         writer.abort();
     }
     let (code, signal) = status.unwrap_or((None, None));
-    Ok(collected(stdout, stderr, code, signal.as_deref()))
+    let started = handshaking.is_some_and(|h| h.started());
+    Ok(collected(stdout, stderr, code, signal.as_deref(), started))
 }
 
 /// [`Session::upload_file`](super::Session::upload_file) on the controller: created

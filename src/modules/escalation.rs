@@ -132,9 +132,10 @@ const DENIAL_MARKERS: &[&str] = &[
 
 /// Inspect a wrapped command's output. Returns a [`GlideshError::RunAs`] when the
 /// failure looks like a denied escalation, otherwise `None` (the caller treats the
-/// output as a normal command result).
+/// output as a normal command result). Once the escalation is known to have started, a
+/// marker in the output is the command's own text, never a denial.
 pub fn classify_failure(run_as: &ResolvedRunAs, out: &CommandOutput) -> Option<GlideshError> {
-    if out.exit_code == 0 {
+    if out.exit_code == 0 || out.started {
         return None;
     }
     let combined = format!("{}\n{}", out.stdout, out.stderr).to_lowercase();
@@ -228,6 +229,7 @@ mod tests {
             stdout: String::new(),
             stderr: "sudo: a password is required".to_string(),
             stdout_cut: false,
+            started: false,
         };
         assert!(classify_failure(&r, &out).is_some());
     }
@@ -259,6 +261,7 @@ mod tests {
             stdout: "su: Authentication failure".to_string(),
             stderr: String::new(),
             stdout_cut: false,
+            started: false,
         };
         match classify_failure(&r, &out) {
             Some(GlideshError::RunAs { message, .. }) => {
@@ -276,6 +279,20 @@ mod tests {
             stdout: String::new(),
             stderr: "mkfs: device not found".to_string(),
             stdout_cut: false,
+            started: false,
+        };
+        assert!(classify_failure(&r, &out).is_none());
+    }
+
+    #[test]
+    fn classify_ignores_the_commands_own_text_once_it_started() {
+        let r = resolved(RunAsMethod::Sudo, None);
+        let out = CommandOutput {
+            exit_code: 2,
+            stdout: String::new(),
+            stderr: "no password was provided".to_string(),
+            stdout_cut: false,
+            started: true,
         };
         assert!(classify_failure(&r, &out).is_none());
     }
@@ -288,6 +305,7 @@ mod tests {
             stdout: "0".to_string(),
             stderr: String::new(),
             stdout_cut: false,
+            started: false,
         };
         assert!(classify_failure(&r, &out).is_none());
     }

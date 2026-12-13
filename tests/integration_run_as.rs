@@ -1399,3 +1399,28 @@ async fn test_run_as_sudo_that_prompts_without_a_password_fails_at_once() {
         "a denied escalation, got {err}"
     );
 }
+
+/// Once sudo let the command start, a denial's wording in the command's own output is not a
+/// denied escalation: the task's `success_codes` decide.
+#[tokio::test]
+async fn test_run_as_a_commands_own_denial_text_is_not_a_denied_escalation() {
+    skip_unless_integration!();
+
+    let container = common::TestContainer::start();
+    let ssh = container.ssh_session_as("deploy").await;
+    let os_info = container.detect_os(&ssh).await;
+    let vars = HashMap::new();
+    let ctx = container.module_context_run_as(&ssh, &os_info, &vars, false, run_as_root());
+
+    let mut args = HashMap::new();
+    args.insert(
+        "success_codes".to_string(),
+        ParamValue::String("2".to_string()),
+    );
+    let params = ModuleParams {
+        resource_name: "echo 'sudo: a password is required' >&2; exit 2".to_string(),
+        args,
+    };
+    let result = ShellModule.apply(&ctx, &params).await.unwrap();
+    assert_eq!(result.exit_code, 2);
+}

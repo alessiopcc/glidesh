@@ -32,6 +32,9 @@ pub struct CommandOutput {
     pub stderr: String,
     /// `stdout` went over [`OUTPUT_LIMIT`] and lost its middle.
     pub stdout_cut: bool,
+    /// A [`Handshake`]'s `started` line appeared: the escalation succeeded, and whatever the
+    /// output says after it is the command's own.
+    pub started: bool,
 }
 
 impl CommandOutput {
@@ -75,6 +78,7 @@ pub(super) fn collected(
     stderr: CappedStream,
     status: Option<u32>,
     signal: Option<&str>,
+    started: bool,
 ) -> CommandOutput {
     let (exit_code, why) = exit_outcome(status, signal);
     let (mut stderr, _) = stderr.finish();
@@ -90,6 +94,7 @@ pub(super) fn collected(
         stdout,
         stderr,
         stdout_cut,
+        started,
     }
 }
 
@@ -243,6 +248,11 @@ impl Handshaking {
             started: false,
             done: false,
         }
+    }
+
+    /// Whether the `started` line appeared.
+    pub(super) fn started(&self) -> bool {
+        self.started
     }
 
     /// Whether a quiet unfinished line could still be a prompt.
@@ -874,8 +884,15 @@ impl Session {
         if let Some(writer) = writer {
             writer.abort();
         }
+        let started = handshaking.is_some_and(|h| h.started());
 
-        Ok(collected(stdout, stderr, status, signal.as_deref()))
+        Ok(collected(
+            stdout,
+            stderr,
+            status,
+            signal.as_deref(),
+            started,
+        ))
     }
 
     /// Execute `command`, escalating to another user when `run_as` is set. A denied
@@ -2684,6 +2701,7 @@ mod tests {
             stdout: stdout.to_string(),
             stderr: stderr.to_string(),
             stdout_cut: false,
+            started: false,
         };
         assert_eq!(out("", " denied\n").failure(), "denied");
         assert_eq!(out("merged by su\n", "").failure(), "merged by su");
@@ -2917,6 +2935,7 @@ mod tests {
         let (sent, kept) = h.stderr(b"\nsudo: no password was provided\n");
         assert!(sent.is_empty());
         assert_eq!(kept, b"\nsudo: no password was provided\n".to_vec());
+        assert!(!h.started());
     }
 
     #[test]
@@ -2937,6 +2956,7 @@ mod tests {
         let mut h = without_password();
         assert_eq!(h.stderr(b"STARTED\n"), (vec![Reply::Close], vec![]));
         assert_eq!(h.stderr(b"warn\n"), (vec![], b"warn\n".to_vec()));
+        assert!(h.started());
     }
 
     #[test]
