@@ -8,7 +8,7 @@ use clap::Parser;
 use cli::{Cli, Commands};
 use executor::result::ExecutorEvent;
 use glidesh::config;
-use glidesh::config::tags::TagFilter;
+use glidesh::config::tags::StepFilter;
 use glidesh::config::template::TemplateData;
 use glidesh::config::types::{ExecutionMode, Inventory, RunAsMethod, RunAsSpec, RunAsUser};
 use glidesh::error::GlideshError;
@@ -568,8 +568,12 @@ async fn cmd_run(args: cli::RunArgs) -> Result<(), GlideshError> {
     if group_plans.is_empty() {
         return Err(GlideshError::NoTargets);
     }
-    let tags = TagFilter::from_args(args.tags.as_deref(), args.skip_tags.as_deref())?;
-    tags.check_known(group_plans.iter().map(|gp| gp.plan.as_ref()))?;
+    let filter = StepFilter::from_args(
+        args.tags.as_deref(),
+        args.skip_tags.as_deref(),
+        args.start_at_step.as_deref(),
+    )?;
+    filter.check_known(group_plans.iter().map(|gp| gp.plan.as_ref()))?;
     // Before anything is asked, unlocked or loaded: a plan `run` would refuse fails first.
     let registry = Arc::new(ModuleRegistry::with_external(Some(inv_base_dir)));
     for gp in &group_plans {
@@ -607,7 +611,7 @@ async fn cmd_run(args: cli::RunArgs) -> Result<(), GlideshError> {
         registry,
         key,
         secrets,
-        Arc::new(tags),
+        Arc::new(filter),
         &run_name,
         &all_host_names,
         &announcements,
@@ -1828,7 +1832,7 @@ async fn run_with_ui(
     registry: Arc<ModuleRegistry>,
     key: glidesh::ssh::auth::Auth,
     secrets: Arc<glidesh::secrets::Secrets>,
-    tags: Arc<TagFilter>,
+    filter: Arc<StepFilter>,
     run_name: &str,
     host_names: &[(String, String, String)],
     announcements: &[String],
@@ -1890,7 +1894,7 @@ async fn run_with_ui(
                 concurrency,
                 dry_run,
                 diff,
-                tags,
+                filter,
                 host_key_policy,
                 secrets,
                 combined_tx,
@@ -1945,7 +1949,7 @@ async fn run_with_ui(
             concurrency,
             dry_run,
             diff,
-            tags,
+            filter,
             host_key_policy,
             secrets,
             event_tx,

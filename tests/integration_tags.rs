@@ -1,4 +1,5 @@
-//! End-to-end `--tags` / `--skip-tags` tests that drive the `glidesh` binary.
+//! End-to-end `--tags` / `--skip-tags` / `--start-at-step` tests that drive the `glidesh`
+//! binary.
 //!
 //! Each effect is checked through a file the plan writes on the host, not through console
 //! output alone.
@@ -44,6 +45,23 @@ plan "db" {
     }
     step "Db slow" tags="slow" {
         shell "touch /root/inc-db-slow"
+    }
+}
+"#;
+
+const RESUMED_PLAN: &str = r#"
+plan "resume" {
+    step "Probe" tags="always" {
+        shell "echo yes" register="probe"
+    }
+    step "Build" {
+        shell "touch /root/start-build"
+    }
+    step "Deploy" {
+        shell "touch /root/start-deploy-${probe}"
+    }
+    step "Check" {
+        shell "touch /root/start-check"
     }
 }
 "#;
@@ -109,6 +127,61 @@ async fn tags_select_the_steps_that_run() {
     assert!(
         out.contains("skipped (--skip-tags slow)"),
         "a skip must say why:\n{out}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_resumes_at_the_named_step() {
+    skip_unless_integration!();
+
+    let container = common::TestContainer::start();
+    let ssh = container.ssh_session().await;
+    let dir = tempfile::tempdir().unwrap();
+    write_fixtures(dir.path(), container.port, &container, RESUMED_PLAN);
+
+    let out = glidesh(dir.path(), &["--start-at-step", "Deploy"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let out = String::from_utf8(out).unwrap();
+
+    let touched = ssh.exec("ls /root/start-* 2>/dev/null").await.unwrap();
+    assert_eq!(
+        touched.stdout.split_whitespace().collect::<Vec<_>>(),
+        ["/root/start-check", "/root/start-deploy-yes"],
+        "the steps from Deploy on run, with what the `always` step registered:
+{out}"
+    );
+    assert!(out.contains("3 changed, 1 skipped"), "{out}");
+    assert!(
+        out.contains(r#"skipped (before --start-at-step "Deploy")"#),
+        "a skip must say why:
+{out}"
+    );
+}
+
+/// A misspelled step name would skip every step, so it fails before connecting.
+#[test]
+fn an_unknown_start_step_fails_before_connecting() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("plan.kdl"), RESUMED_PLAN).unwrap();
+    std::fs::write(
+        dir.path().join("inventory.kdl"),
+        "host \"target\" \"192.0.2.1\" user=\"root\"
+",
+    )
+    .unwrap();
+    let out = glidesh(dir.path(), &["--start-at-step", "Deplo"])
+        .assert()
+        .failure()
+        .get_output()
+        .clone();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(r#"no step is named "Deplo" (did you mean "Deploy"?)"#),
+        "{err}"
     );
 }
 
