@@ -101,7 +101,8 @@ step "Finish the install" {
 - **`removes="<path>"`** — satisfied once the path is gone: `check="! test -e <path>"`.
 - The path is one path, not a pattern, and is [interpolated](/concepts/variables/) like any
   parameter. A relative path starts from the login user's home directory; under
-  [`run-as`](/advanced/run-as/) it is tested as the run-as user.
+  [`run-as`](/advanced/run-as/) it is tested as the run-as user. A path that is empty once
+  its variables are filled in fails the task.
 - A task takes one guard: `check`, `creates` and `removes` cannot be combined.
 - They behave as `check` does in every other way: a triggered step skips them, and
   `login=#true` and `timeout` apply to the test.

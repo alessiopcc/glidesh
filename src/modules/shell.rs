@@ -192,15 +192,25 @@ pub(crate) fn parse_changed_when(params: &ModuleParams) -> Result<ChangedWhen, G
 
 /// The command whose exit 0 means the work is already done: `check=`, or the `test -e` that
 /// `creates=` / `removes=` stand for. The parser allows only one of the three.
-pub(crate) fn guard(params: &ModuleParams) -> Option<String> {
+pub(crate) fn guard(params: &ModuleParams) -> Result<Option<String>, GlideshError> {
     let arg = |key| params.args.get(key).and_then(|v| v.as_str());
     if let Some(check) = arg("check") {
-        return Some(check.to_string());
+        return Ok(Some(check.to_string()));
     }
-    if let Some(path) = arg("creates") {
-        return Some(format!("test -e {}", shell_escape(path)));
+    for (key, test) in [("creates", "test -e"), ("removes", "! test -e")] {
+        if let Some(path) = arg(key) {
+            // The parser saw the path before its variables were filled in; an empty one here
+            // would test `''`, which never exists: `removes=` always satisfied, `creates=` never.
+            if path.trim().is_empty() {
+                return Err(GlideshError::Module {
+                    module: "shell".to_string(),
+                    message: format!("{key}= is empty once its variables are filled in"),
+                });
+            }
+            return Ok(Some(format!("{test} {}", shell_escape(path))));
+        }
     }
-    arg("removes").map(|path| format!("! test -e {}", shell_escape(path)))
+    Ok(None)
 }
 
 impl ShellModule {
@@ -248,8 +258,6 @@ impl Module for ShellModule {
     ) -> Result<ModuleStatus, GlideshError> {
         let command = Self::resolve_command(params)?;
 
-        let gate = guard(params);
-
         // The guard says whether the work is already done; a triggered subscriber is asked to
         // do it again, so the guard is not consulted.
         if ctx.trigger == Trigger::Fired {
@@ -259,7 +267,7 @@ impl Module for ShellModule {
             )));
         }
 
-        match gate {
+        match guard(params)? {
             Some(check_cmd) => {
                 let gate_cmd = if Self::login_enabled(params) {
                     Self::wrap_login(&check_cmd)
@@ -532,6 +540,10 @@ mod tests {
     }
 
     fn guarded(args: &[(&str, &str)]) -> Option<String> {
+        try_guard(args).unwrap()
+    }
+
+    fn try_guard(args: &[(&str, &str)]) -> Result<Option<String>, GlideshError> {
         guard(&ModuleParams {
             resource_name: "true".to_string(),
             args: args
@@ -561,5 +573,20 @@ mod tests {
     fn check_is_used_as_written_and_no_guard_is_none() {
         assert_eq!(guarded(&[("check", "true")]).as_deref(), Some("true"));
         assert_eq!(guarded(&[]), None);
+    }
+
+    #[test]
+    fn a_path_left_empty_by_its_variables_is_an_error() {
+        for key in ["creates", "removes"] {
+            for path in ["", "  "] {
+                let Err(err) = try_guard(&[(key, path)]) else {
+                    panic!("{key}={path:?} must not become a guard");
+                };
+                assert!(
+                    err.to_string().contains(&format!("{key}= is empty")),
+                    "{err}"
+                );
+            }
+        }
     }
 }
