@@ -34,10 +34,12 @@ not reports `changed`. See [How Modules Work](/modules/#how-modules-work).
 ## Shell commands
 
 glidesh cannot tell what an arbitrary command does, so a `shell` task runs on every run and
-counts as a change. Three parameters make it behave like the other modules:
+counts as a change. These parameters make it behave like the other modules:
 
 - **`check="…"`** — a command run first; exit 0 means the work is already done and the task
-  reports `ok` without running. This is what other tools call `creates` or `unless`.
+  reports `ok` without running. This is what other tools call `unless`.
+- **`creates="<path>"` / `removes="<path>"`** — the common case of `check`: the work is done
+  once the path exists, or once it is gone.
 - **`changed-when`** — whether a successful run counts as a change: `#false` for read-only
   commands, or a probe run afterwards.
 - **`retries`, `delay`, `timeout`, `success_codes`** — for commands that fail transiently or

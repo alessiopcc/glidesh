@@ -699,7 +699,7 @@ fn without_an_inventory_an_unknown_template_name_only_warns() {
 #[test]
 fn an_unknown_task_parameter_fails_for_every_module() {
     let tasks = [
-        ("shell", r#"shell "true" creates="/tmp/x""#),
+        ("shell", r#"shell "true" unless="test -e /tmp/x""#),
         ("package", r#"package "nginx" version="1.2""#),
         ("user", r#"user "app" home="/srv/app""#),
         ("systemd", r#"systemd "nginx" daemon-reload=#true"#),

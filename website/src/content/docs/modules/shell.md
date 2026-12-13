@@ -27,6 +27,8 @@ counts as a change on every run, and triggers every step that subscribes to it.
 | *(positional)* | string | The command to execute (alternative to `cmd`) |
 | `cmd` | string or list | Single command string, or list of commands joined with `&&` (alternative to positional) |
 | `check` | string | Gate command — if it exits 0 the task is already satisfied and the command does not run |
+| `creates` | string | A path on the host: once it exists, the task is satisfied — see [`creates` and `removes`](#creates-and-removes) |
+| `removes` | string | A path on the host: once it is gone, the task is satisfied |
 | `retries` | integer | Number of retry attempts on failure |
 | `delay` | integer | Seconds between retries |
 | `timeout` | integer | Abort the command after this many seconds and treat the attempt as failed (feeds `retries`). Default: no limit |
@@ -81,6 +83,29 @@ step "Install package" {
 `check` asks the host whether the work is already done. To decide whether a task applies to a host at all — by OS, inventory variable, or feature flag, without running anything — use [`when=`](/advanced/conditionals/); see [`when` or `check`?](/advanced/conditionals/#when-or-check).
 
 In a step [triggered by `subscribe`](/advanced/subscribe/#what-a-triggered-task-does), the gate is skipped and the command runs: being triggered means the work must be done again. `check="true"` therefore makes a command that runs only when triggered.
+
+## `creates` and `removes`
+
+Most gates ask whether a path exists. `creates` and `removes` say it in one word:
+
+```kdl
+step "Unpack the release" {
+    shell "tar xzf /tmp/app.tgz -C /opt/app" creates="/opt/app/bin/app"
+}
+step "Finish the install" {
+    shell "/opt/app/bin/finish && rm /var/lib/app/install.lock" removes="/var/lib/app/install.lock"
+}
+```
+
+- **`creates="<path>"`** — satisfied once the path exists: `check="test -e <path>"`.
+- **`removes="<path>"`** — satisfied once the path is gone: `check="! test -e <path>"`.
+- The path is one path, not a pattern, and is [interpolated](/concepts/variables/) like any
+  parameter. A relative path starts from the login user's home directory; under
+  [`run-as`](/advanced/run-as/) it is tested as the run-as user. A path that is empty once
+  its variables are filled in fails the task.
+- A task takes one guard: `check`, `creates` and `removes` cannot be combined.
+- They behave as `check` does in every other way: a triggered step skips them, and
+  `login=#true` and `timeout` apply to the test.
 
 ## Assertions: `check` as the condition
 
@@ -232,7 +257,7 @@ it is refused only when the plugin reports it as cut.
 
 ## Idempotency
 
-Without a `check` parameter, the shell module always reports `Pending` — it has no way to know if the command needs to run. Use `check` to make shell steps idempotent, or use the module for commands that are safe to repeat.
+Without a guard (`check`, `creates` or `removes`), the shell module always reports `Pending` — it has no way to know if the command needs to run. Use a guard to make shell steps idempotent, or use the module for commands that are safe to repeat.
 
 Every module's rules side by side: [Idempotency & Drift](/concepts/idempotency/).
 

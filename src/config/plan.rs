@@ -971,6 +971,7 @@ fn parse_task(node: &kdl::KdlNode) -> Result<TaskDef, GlideshError> {
                     ),
                 });
             } else {
+                guard_path_is_text(&module, &resource, &key, entry.value())?;
                 let value = kdl_value_to_param(entry.value());
                 args.insert(key, value);
             }
@@ -1044,7 +1045,10 @@ fn parse_task(node: &kdl::KdlNode) -> Result<TaskDef, GlideshError> {
                 // first would silently drop the rest.
                 let value = match positional.as_slice() {
                     [] => ParamValue::String(String::new()),
-                    [one] => kdl_value_to_param(one.value()),
+                    [one] => {
+                        guard_path_is_text(&module, &resource, &key, one.value())?;
+                        kdl_value_to_param(one.value())
+                    }
                     many => ParamValue::List(
                         many.iter()
                             .map(|e| super::kdl_value_to_string(e.value()))
@@ -1079,6 +1083,32 @@ fn parse_task(node: &kdl::KdlNode) -> Result<TaskDef, GlideshError> {
         }
     }
 
+    if module == "shell" {
+        // One guard per task: with two, which one decides would be anyone's guess.
+        let guards: Vec<&str> = ["check", "creates", "removes"]
+            .into_iter()
+            .filter(|key| args.contains_key(*key))
+            .collect();
+        if let [first, second, ..] = guards.as_slice() {
+            return Err(GlideshError::ConfigParse {
+                message: format!(
+                    "shell '{resource}': {first}= and {second}= cannot be combined; a task \
+                     takes one guard"
+                ),
+            });
+        }
+        for key in ["creates", "removes"] {
+            if args
+                .get(key)
+                .is_some_and(|v| v.as_str().is_none_or(|path| path.trim().is_empty()))
+            {
+                return Err(GlideshError::ConfigParse {
+                    message: format!("shell '{resource}': {key}= must be a path"),
+                });
+            }
+        }
+    }
+
     let run_as = super::parse_run_as_attrs(node)?;
     let when = parse_when(node)?;
 
@@ -1090,6 +1120,22 @@ fn parse_task(node: &kdl::KdlNode) -> Result<TaskDef, GlideshError> {
         run_as,
         when,
     })
+}
+
+/// A shell `creates=` / `removes=` must be written as a string: a float would otherwise reach
+/// it as its text, `1.5`, and be tested as that file name.
+fn guard_path_is_text(
+    module: &str,
+    resource: &str,
+    key: &str,
+    value: &kdl::KdlValue,
+) -> Result<(), GlideshError> {
+    if module == "shell" && matches!(key, "creates" | "removes") && value.as_string().is_none() {
+        return Err(GlideshError::ConfigParse {
+            message: format!("shell '{resource}': {key}= must be a path"),
+        });
+    }
+    Ok(())
 }
 
 fn kdl_value_to_param(value: &kdl::KdlValue) -> ParamValue {
@@ -2719,6 +2765,44 @@ plan "test" {
             assert!(
                 err.contains("must be #false, #true, or a command"),
                 "{bad}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn creates_and_removes_take_a_path() {
+        let step = one_step(
+            r#"step "s" {
+                shell "tar xf app.tgz" creates="/opt/app/bin/app"
+                shell "rm /tmp/install.lock" removes="/tmp/install.lock"
+            }"#,
+        );
+        assert_eq!(
+            step.tasks[0].args.get("creates").and_then(|v| v.as_str()),
+            Some("/opt/app/bin/app")
+        );
+        for bad in ["1", "1.5", "#true", "#null", r#""""#, r#""  ""#] {
+            for task in [
+                format!(r#"shell "true" removes={bad}"#),
+                format!(r#"shell "true" {{ removes {bad}; }}"#),
+            ] {
+                let err = plan_err(&format!(r#"step "s" {{ {task} }}"#));
+                assert!(err.contains("removes= must be a path"), "{task}: {err}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_shell_task_takes_one_guard() {
+        for guards in [
+            r#"check="true" creates="/a""#,
+            r#"creates="/a" removes="/b""#,
+            r#"check="true" removes="/b""#,
+        ] {
+            let err = plan_err(&format!(r#"step "s" {{ shell "true" {guards} }}"#));
+            assert!(
+                err.contains("cannot be combined; a task takes one guard"),
+                "{guards}: {err}"
             );
         }
     }

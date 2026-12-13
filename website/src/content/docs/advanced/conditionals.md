@@ -189,7 +189,8 @@ Both can stop a task from doing anything, but they answer different questions:
 
 Use `when` for decisions you can make from what you know — the OS, inventory variables, feature
 flags, an earlier registered value. Use `check=` when only the host can tell you, such as
-whether a file already exists. They combine: a task whose `when` holds still runs its `check=`.
+whether a file already exists (for that one, [`creates=`](/modules/shell/#creates-and-removes)
+says it shorter). They combine: a task whose `when` holds still runs its `check=`.
 
 Neither one fails the host. To stop a host whose state is wrong, use `check=` as an
 [assertion](/modules/shell/#assertions-check-as-the-condition): the condition goes in `check=`
