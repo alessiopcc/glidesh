@@ -51,6 +51,18 @@ RUN useradd -M -s /usr/sbin/nologin app && \
     echo "ops ALL=(ALL) ALL" > /etc/sudoers.d/ops && \
     chmod 440 /etc/sudoers.d/ops
 
+# `keyonly`: an empty password and a sudoers rule without NOPASSWD, so sudo authenticates
+# through PAM, whose `nullok` lets it through without a prompt (#70).
+RUN useradd -m -s /bin/bash keyonly && \
+    passwd -d keyonly && \
+    mkdir -p /home/keyonly/.ssh && \
+    echo "${PUBKEY}" > /home/keyonly/.ssh/authorized_keys && \
+    chmod 700 /home/keyonly/.ssh && \
+    chmod 600 /home/keyonly/.ssh/authorized_keys && \
+    chown -R keyonly:keyonly /home/keyonly/.ssh && \
+    echo "keyonly ALL=(ALL) ALL" > /etc/sudoers.d/keyonly && \
+    chmod 440 /etc/sudoers.d/keyonly
+
 # Create a 64MB loopback image for disk module tests
 RUN dd if=/dev/zero of=/opt/fake.img bs=1M count=64
 

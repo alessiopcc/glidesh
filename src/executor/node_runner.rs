@@ -1268,6 +1268,7 @@ mod tests {
             stdout: "partial\n".into(),
             stderr: "connection refused\n".into(),
             stdout_cut: false,
+            started: false,
         };
         let err = gate_timeout_error(&until_gate(), Some(&out), false);
         assert!(
@@ -1288,6 +1289,7 @@ mod tests {
             stdout,
             stderr: String::new(),
             stdout_cut: false,
+            started: false,
         };
         let err = gate_timeout_error(&until_gate(), Some(&out), false);
         assert!(
@@ -1329,6 +1331,7 @@ mod tests {
             stdout: String::new(),
             stderr: "connection refused\n".into(),
             stdout_cut: false,
+            started: false,
         };
         let err = gate_timeout_error(&until_gate(), Some(&out), true);
         assert_eq!(
@@ -1345,6 +1348,7 @@ mod tests {
             stdout: String::new(),
             stderr: " \n".into(),
             stdout_cut: false,
+            started: false,
         };
         assert!(!gate_timeout_error(&until_gate(), Some(&out), false).contains("last output"));
     }

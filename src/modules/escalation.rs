@@ -37,8 +37,9 @@ pub struct Wrapped {
     /// Whether the exec channel must allocate a PTY (required by `su`, which reads
     /// its password from the controlling terminal rather than stdin).
     pub pty: bool,
-    /// `sudo -S`'s prompt on stderr, and the password line to send only when it appears.
-    pub prompt: Option<(String, Vec<u8>)>,
+    /// `sudo -S`'s prompt on stderr, and the password line to send only when it appears;
+    /// without one, stdin is closed at the prompt.
+    pub prompt: Option<(String, Option<Vec<u8>>)>,
 }
 
 /// Human-readable method name for error messages.
@@ -71,30 +72,27 @@ pub fn wrap(run_as: &ResolvedRunAs, inner: &str) -> Wrapped {
     let user = shell_escape(&run_as.user);
 
     match run_as.method {
-        // `-n` fails fast instead of blocking on a password prompt; with a password
-        // we use `-S` (read from stdin) and a prompt of our own, answered only when it
-        // appears on stderr, and removed from it. `-k` neither uses nor leaves cached
-        // credentials, so a run does not leave the login user a sudo without a password.
-        RunAsMethod::Sudo => match &run_as.password {
-            None => Wrapped {
-                command: format!("sudo -n -u {user} -- sh -c {cmd}"),
+        // A prompt of our own, answered only when it appears on stderr; without a password,
+        // it closes stdin, so sudo fails at once. Not `-n`: sudo refuses with it whenever the
+        // rule asks for authentication, even when PAM would not ask anything (an empty
+        // password with `nullok`). `-k` neither uses nor leaves cached credentials, so a run
+        // does not leave the login user a sudo without a password.
+        RunAsMethod::Sudo => {
+            let prompt = format!("glidesh-sudo-prompt-{}", uuid::Uuid::new_v4().simple());
+            let answer = run_as
+                .password
+                .as_ref()
+                .map(|pw| format!("{pw}\n").into_bytes());
+            Wrapped {
+                command: format!(
+                    "sudo -k -S -p {} -u {user} -- sh -c {cmd}",
+                    shell_escape(&prompt)
+                ),
                 stdin: None,
                 pty: false,
-                prompt: None,
-            },
-            Some(pw) => {
-                let prompt = format!("glidesh-sudo-prompt-{}", uuid::Uuid::new_v4().simple());
-                Wrapped {
-                    command: format!(
-                        "sudo -k -S -p {} -u {user} -- sh -c {cmd}",
-                        shell_escape(&prompt)
-                    ),
-                    stdin: None,
-                    pty: false,
-                    prompt: Some((prompt, format!("{pw}\n").into_bytes())),
-                }
+                prompt: Some((prompt, answer)),
             }
-        },
+        }
         // doas cannot read a password from stdin (it requires a tty), so it is
         // passwordless-only here; `-n` makes a missing-credential case fail cleanly.
         RunAsMethod::Doas => Wrapped {
@@ -129,13 +127,15 @@ const DENIAL_MARKERS: &[&str] = &[
     "no tty present",
     "authentication failure",
     "authentication failed",
+    "no password was provided",
 ];
 
 /// Inspect a wrapped command's output. Returns a [`GlideshError::RunAs`] when the
 /// failure looks like a denied escalation, otherwise `None` (the caller treats the
-/// output as a normal command result).
+/// output as a normal command result). Once the escalation is known to have started, a
+/// marker in the output is the command's own text, never a denial.
 pub fn classify_failure(run_as: &ResolvedRunAs, out: &CommandOutput) -> Option<GlideshError> {
-    if out.exit_code == 0 {
+    if out.exit_code == 0 || out.started {
         return None;
     }
     let combined = format!("{}\n{}", out.stdout, out.stderr).to_lowercase();
@@ -170,9 +170,14 @@ mod tests {
     }
 
     #[test]
-    fn sudo_passwordless() {
+    fn sudo_without_a_password_lets_pam_decide() {
         let w = wrap(&resolved(RunAsMethod::Sudo, None), "id -u");
-        assert_eq!(w.command, "sudo -n -u 'root' -- sh -c 'id -u'");
+        let (prompt, answer) = w.prompt.unwrap();
+        assert_eq!(
+            w.command,
+            format!("sudo -k -S -p '{prompt}' -u 'root' -- sh -c 'id -u'")
+        );
+        assert_eq!(answer, None);
         assert_eq!(w.stdin, None);
         assert!(!w.pty);
     }
@@ -186,7 +191,7 @@ mod tests {
             w.command,
             format!("sudo -k -S -p '{prompt}' -u 'root' -- sh -c 'id -u'")
         );
-        assert_eq!(password, b"s3cr3t\n".to_vec());
+        assert_eq!(password, Some(b"s3cr3t\n".to_vec()));
         assert_eq!(w.stdin, None, "sent only when sudo prompts");
         assert!(!w.pty);
     }
@@ -209,10 +214,10 @@ mod tests {
 
     #[test]
     fn inner_single_quotes_are_escaped() {
-        let w = wrap(&resolved(RunAsMethod::Sudo, None), "echo 'hi there'");
+        let w = wrap(&resolved(RunAsMethod::Doas, None), "echo 'hi there'");
         assert_eq!(
             w.command,
-            r#"sudo -n -u 'root' -- sh -c 'echo '\''hi there'\'''"#
+            r#"doas -n -u 'root' sh -c 'echo '\''hi there'\'''"#
         );
     }
 
@@ -224,6 +229,7 @@ mod tests {
             stdout: String::new(),
             stderr: "sudo: a password is required".to_string(),
             stdout_cut: false,
+            started: false,
         };
         assert!(classify_failure(&r, &out).is_some());
     }
@@ -255,6 +261,7 @@ mod tests {
             stdout: "su: Authentication failure".to_string(),
             stderr: String::new(),
             stdout_cut: false,
+            started: false,
         };
         match classify_failure(&r, &out) {
             Some(GlideshError::RunAs { message, .. }) => {
@@ -272,6 +279,20 @@ mod tests {
             stdout: String::new(),
             stderr: "mkfs: device not found".to_string(),
             stdout_cut: false,
+            started: false,
+        };
+        assert!(classify_failure(&r, &out).is_none());
+    }
+
+    #[test]
+    fn classify_ignores_the_commands_own_text_once_it_started() {
+        let r = resolved(RunAsMethod::Sudo, None);
+        let out = CommandOutput {
+            exit_code: 2,
+            stdout: String::new(),
+            stderr: "no password was provided".to_string(),
+            stdout_cut: false,
+            started: true,
         };
         assert!(classify_failure(&r, &out).is_none());
     }
@@ -284,6 +305,7 @@ mod tests {
             stdout: "0".to_string(),
             stderr: String::new(),
             stdout_cut: false,
+            started: false,
         };
         assert!(classify_failure(&r, &out).is_none());
     }

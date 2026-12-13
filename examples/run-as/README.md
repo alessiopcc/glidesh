@@ -41,8 +41,9 @@ glidesh run -i examples/run-as/inventory.kdl -p examples/run-as/plan.kdl \
 
 ## Passwords
 
-`sudo` is the robust path. If the target requires a sudo password (no `NOPASSWD`
-entry), supply it without echoing to the terminal:
+`sudo` is the robust path. If sudo on the target asks for a password (no `NOPASSWD`
+entry, and PAM does not let the user through without one), supply it without echoing
+to the terminal:
 
 ```bash
 glidesh run ... --run-as root --ask-pass        # prompt
