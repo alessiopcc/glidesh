@@ -2,6 +2,7 @@ use crate::config::types::ParamValue;
 use crate::error::GlideshError;
 use crate::modules::context::ModuleContext;
 use crate::modules::{Module, ModuleParams, ModuleResult, ModuleStatus};
+use crate::util::shell_escape;
 use async_trait::async_trait;
 
 pub struct UserModule;
@@ -25,7 +26,7 @@ fn desired_groups(params: &ModuleParams) -> Option<Vec<String>> {
 }
 
 /// Every parameter the module reads; any other is rejected before connecting.
-const PARAMS: &[&str] = &["groups", "shell", "state", "uid", "homedir"];
+const PARAMS: &[&str] = &["groups", "homedir", "shell", "state", "uid"];
 
 #[async_trait]
 impl Module for UserModule {
@@ -150,10 +151,12 @@ impl UserModule {
                 .await?;
             let current_homedir = output.stdout.trim();
             if current_homedir != desired_homedir {
-                changes.push(format!("homedir {} -> {}", current_homedir, desired_homedir));
+                changes.push(format!(
+                    "homedir {} -> {}",
+                    current_homedir, desired_homedir
+                ));
             }
         }
-
 
         Ok(changes)
     }
@@ -187,8 +190,10 @@ impl UserModule {
             cmd_parts.push(format!("-s {}", shell));
         }
 
-        if let Some(shell) = params.args.get("homedir").and_then(|v| v.as_str()) {
-            cmd_parts.push(format!("-d {}", shell));
+        // `usermod -d` without `-m` only repoints the passwd entry: moving files a user already
+        // has is left to the plan, as it can be large or on another filesystem.
+        if let Some(homedir) = params.args.get("homedir").and_then(|v| v.as_str()) {
+            cmd_parts.push(format!("-d {}", shell_escape(homedir)));
         }
 
         if let Some(groups) = desired_groups(params) {

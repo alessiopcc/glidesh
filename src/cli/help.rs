@@ -280,7 +280,8 @@ MODULES (each checks the host first and changes only what differs)
                               than two directories deep.
                               Attributes apply to the source's paths only.
   package \"<name>\"            state=present|absent (apt, dnf, yum, pacman, apk, zypper, nix)
-  user \"<name>\"               uid= shell= groups=\"a,b\" state=present|absent
+  user \"<name>\"               uid= shell= homedir= groups=\"a,b\" state=present|absent
+                              homedir= on an existing user repoints it; files stay
   systemd \"<unit>\"            state=started|stopped|restarted  enabled=#true|#false
                               command= (creates the unit) description= user= group=
                               working-dir= restart-policy= type= after= wanted-by=

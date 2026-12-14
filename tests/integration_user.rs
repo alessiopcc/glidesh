@@ -209,3 +209,59 @@ async fn test_user_groups_as_written_in_a_plan() {
         ModuleStatus::Satisfied
     ));
 }
+
+/// `homedir` creates a new user's home where asked; on an existing user it repoints the
+/// account and leaves the old home's files in place.
+#[tokio::test]
+async fn test_user_homedir() {
+    skip_unless_integration!();
+
+    let container = common::TestContainer::start();
+    let ssh = container.ssh_session().await;
+    let os_info = container.detect_os(&ssh).await;
+    let vars = HashMap::new();
+    let ctx = container.module_context(&ssh, &os_info, &vars, false);
+    let _ = ssh.exec("mkdir -p '/srv/home dirs'").await;
+
+    let at = |home: &str| ModuleParams {
+        resource_name: "homeuser".to_string(),
+        args: HashMap::from([("homedir".to_string(), ParamValue::String(home.to_string()))]),
+    };
+    let passwd_home = || async {
+        ssh.exec("getent passwd homeuser | cut -d: -f6")
+            .await
+            .unwrap()
+            .stdout
+            .trim()
+            .to_string()
+    };
+
+    let first = at("/srv/home dirs/first");
+    UserModule.apply(&ctx, &first).await.unwrap();
+    assert_eq!(passwd_home().await, "/srv/home dirs/first");
+    let owner = ssh.exec("stat -c %U '/srv/home dirs/first'").await.unwrap();
+    assert_eq!(
+        owner.stdout.trim(),
+        "homeuser",
+        "a new user's home is created"
+    );
+    assert!(matches!(
+        UserModule.check(&ctx, &first).await.unwrap(),
+        ModuleStatus::Satisfied
+    ));
+
+    let second = at("/srv/home dirs/second");
+    let status = UserModule.check(&ctx, &second).await.unwrap();
+    assert!(
+        matches!(&status, ModuleStatus::Pending { .. }),
+        "a different home is drift: {status:?}"
+    );
+    assert!(UserModule.apply(&ctx, &second).await.unwrap().changed);
+    assert_eq!(passwd_home().await, "/srv/home dirs/second");
+    let old = ssh.exec("test -d '/srv/home dirs/first'").await.unwrap();
+    assert_eq!(old.exit_code, 0, "the old home is left in place");
+    assert!(matches!(
+        UserModule.check(&ctx, &second).await.unwrap(),
+        ModuleStatus::Satisfied
+    ));
+}
