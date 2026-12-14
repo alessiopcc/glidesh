@@ -94,6 +94,9 @@ pub fn unwrap_dek(
 }
 
 /// Parse one `ssh-…` public key into an age recipient.
+// age 0.13 deprecates SSH recipients as not post-quantum; the secrets file is keyed to the SSH
+// keys people already have, and moving to `age::pq` needs a new recipient format.
+#[allow(deprecated)]
 fn parse_recipient(recipient: &SecretRecipient) -> Result<age::ssh::Recipient, GlideshError> {
     recipient.key.parse::<age::ssh::Recipient>().map_err(|_| {
         err(format!(
