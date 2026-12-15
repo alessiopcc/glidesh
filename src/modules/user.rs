@@ -25,6 +25,12 @@ fn desired_groups(params: &ModuleParams) -> Option<Vec<String>> {
     .filter(|groups| !groups.is_empty())
 }
 
+/// One `getent passwd | cut` field without its line ending (`\r\n` through `su`'s terminal).
+/// Not `trim`: a path may end in a space, and that space is part of it.
+fn passwd_field(stdout: &str) -> &str {
+    stdout.trim_end_matches(['\n', '\r'])
+}
+
 /// Every parameter the module reads; any other is rejected before connecting.
 const PARAMS: &[&str] = &["groups", "homedir", "shell", "state", "uid"];
 
@@ -149,7 +155,7 @@ impl UserModule {
             let output = ctx
                 .exec(&format!("getent passwd {} | cut -d: -f6", username))
                 .await?;
-            let current_homedir = output.stdout.trim();
+            let current_homedir = passwd_field(&output.stdout);
             if current_homedir != desired_homedir {
                 changes.push(format!(
                     "homedir {} -> {}",
@@ -288,5 +294,12 @@ mod tests {
             Some(vec!["docker".to_string()])
         );
         assert_eq!(groups_of(ParamValue::String(String::new())), None);
+    }
+
+    #[test]
+    fn a_passwd_field_keeps_its_trailing_spaces() {
+        assert_eq!(passwd_field("/srv/home \n"), "/srv/home ");
+        assert_eq!(passwd_field("/srv/home \r\n"), "/srv/home ");
+        assert_eq!(passwd_field("/srv/home"), "/srv/home");
     }
 }
