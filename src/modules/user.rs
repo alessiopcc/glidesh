@@ -2,6 +2,7 @@ use crate::config::types::ParamValue;
 use crate::error::GlideshError;
 use crate::modules::context::ModuleContext;
 use crate::modules::{Module, ModuleParams, ModuleResult, ModuleStatus};
+use crate::util::shell_escape;
 use async_trait::async_trait;
 
 pub struct UserModule;
@@ -24,8 +25,14 @@ fn desired_groups(params: &ModuleParams) -> Option<Vec<String>> {
     .filter(|groups| !groups.is_empty())
 }
 
+/// One `getent passwd | cut` field without its line ending (`\r\n` through `su`'s terminal).
+/// Not `trim`: a path may end in a space, and that space is part of it.
+fn passwd_field(stdout: &str) -> &str {
+    stdout.trim_end_matches(['\n', '\r'])
+}
+
 /// Every parameter the module reads; any other is rejected before connecting.
-const PARAMS: &[&str] = &["groups", "shell", "state", "uid"];
+const PARAMS: &[&str] = &["groups", "homedir", "shell", "state", "uid"];
 
 #[async_trait]
 impl Module for UserModule {
@@ -144,6 +151,19 @@ impl UserModule {
             }
         }
 
+        if let Some(desired_homedir) = params.args.get("homedir").and_then(|v| v.as_str()) {
+            let output = ctx
+                .exec(&format!("getent passwd {} | cut -d: -f6", username))
+                .await?;
+            let current_homedir = passwd_field(&output.stdout);
+            if current_homedir != desired_homedir {
+                changes.push(format!(
+                    "homedir {} -> {}",
+                    current_homedir, desired_homedir
+                ));
+            }
+        }
+
         Ok(changes)
     }
 
@@ -174,6 +194,12 @@ impl UserModule {
 
         if let Some(shell) = params.args.get("shell").and_then(|v| v.as_str()) {
             cmd_parts.push(format!("-s {}", shell));
+        }
+
+        // `usermod -d` without `-m` only repoints the passwd entry: moving files a user already
+        // has is left to the plan, as it can be large or on another filesystem.
+        if let Some(homedir) = params.args.get("homedir").and_then(|v| v.as_str()) {
+            cmd_parts.push(format!("-d {}", shell_escape(homedir)));
         }
 
         if let Some(groups) = desired_groups(params) {
@@ -268,5 +294,12 @@ mod tests {
             Some(vec!["docker".to_string()])
         );
         assert_eq!(groups_of(ParamValue::String(String::new())), None);
+    }
+
+    #[test]
+    fn a_passwd_field_keeps_its_trailing_spaces() {
+        assert_eq!(passwd_field("/srv/home \n"), "/srv/home ");
+        assert_eq!(passwd_field("/srv/home \r\n"), "/srv/home ");
+        assert_eq!(passwd_field("/srv/home"), "/srv/home");
     }
 }

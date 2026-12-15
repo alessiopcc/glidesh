@@ -23,7 +23,7 @@ not reports `changed`. See [How Modules Work](/modules/#how-modules-work).
 | [`file`](/modules/file/) | the SHA256 checksum of the host's file matches the local (rendered) one, and `owner`/`group`/`mode` match. A change to attributes alone is fixed without re-uploading | [Idempotency](/modules/file/#idempotency) |
 | [`container`](/modules/container/) | the container's `sh.glide.param-hash` label matches the hash of every parameter in the plan. Any difference recreates it; a stopped container that still matches is started | [Idempotency](/modules/container/#idempotency) |
 | [`package`](/modules/package/) | the package is already installed (or already absent) | [Idempotency](/modules/package/#idempotency) |
-| [`user`](/modules/user/) | the user exists with the requested uid, shell and groups | [Idempotency](/modules/user/#idempotency) |
+| [`user`](/modules/user/) | the user exists with the requested uid, shell, home directory and groups | [Idempotency](/modules/user/#idempotency) |
 | [`systemd`](/modules/systemd/) | the service is already active/enabled as requested, and a generated unit file's checksum matches | [Idempotency](/modules/systemd/#idempotency) |
 | [`disk`](/modules/disk/) | the filesystem type, fstab entry and mount already match | [Idempotency](/modules/disk/#idempotency) |
 | [`nix`](/modules/nix/) | the package or channel is already installed; `shell`, `build`, `flake-update` and `gc` always run | [Idempotency](/modules/nix/#idempotency) |

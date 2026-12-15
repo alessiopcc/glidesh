@@ -524,6 +524,7 @@ mod tests {
             "changed-when",
             "creates=",
             "removes=",
+            "homedir=",
             "--diff",
             "serial",
             "PLAN SYNTAX",
